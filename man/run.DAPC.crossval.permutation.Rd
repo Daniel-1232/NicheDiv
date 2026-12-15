@@ -166,10 +166,12 @@ permutations are disabled.}
 directional lists when spatial background permutations are enabled.}
 \item{permutation_ND}{Permutation null distribution for ND, or
 directional lists when spatial background permutations are enabled.}
-\item{p_val_Schoener_D}{Lower-tail permutation p-value for Schoener's D,
-or a directional named vector for spatial background permutations.}
-\item{p_val_ND}{Upper-tail permutation p-value for niche divergence,
-or a directional named vector for spatial background permutations.}
+\item{p_val_Schoener_D}{Permutation p-value for Schoener's D
+(lower-tail for label permutations; two-sided for spatial background
+permutations). Background permutations return a directional named vector.}
+\item{p_val_ND}{Permutation p-value for niche divergence magnitude
+(upper-tail for label permutations; two-sided for spatial background
+permutations). Background permutations return a directional named vector.}
 \item{permutation_metric_grid_resolution}{Grid resolution used to
 calculate unweighted permutation D and ND metrics.}
 }
@@ -256,13 +258,14 @@ Each species is shifted separately while the other remains unchanged.
 DAPC assignment accuracy, Schoener's D, and niche divergence magnitude
 (ND) are recalculated for each permutation and compared with their observed
 values to obtain background-conditioned p-values. Two-sided tests are used
-for assignment accuracy, whereas lower- and upper-tail tests are used for
-Schoener's D and ND, respectively. This implementation approximates
-HUMBOLDT's spatial randomization but evaluates DAPC-based statistics
-rather than relying solely on environmental niche overlap.
-Background-conditioned null comparisons help distinguish weak divergence
-from limited power caused by similar or constrained environmental
-availability.
+for assignment accuracy, Schoener's D, and ND to evaluate whether observed
+niche similarity or divergence differs from background expectations.
+This implementation approximates HUMBOLDT's spatial randomization but
+evaluates DAPC-based statistics rather than relying solely on environmental
+niche overlap. When label-permutation tests are non-significant, significant
+background tests in the direction of greater niche similarity support niche
+similarity relative to environmental availability, whereas non-significant
+background tests may indicate limited discriminatory power.
 
 Missing values are handled before ordination and discrimination because these
 methods require complete numeric inputs. Rows with excessive missingness,

@@ -2754,13 +2754,14 @@ trim.to.analogous.environments <- function(Sp1.occurrence.data, #occurrence data
 #' DAPC assignment accuracy, Schoener's D, and niche divergence magnitude
 #' (ND) are recalculated for each permutation and compared with their observed
 #' values to obtain background-conditioned p-values. Two-sided tests are used
-#' for assignment accuracy, whereas lower- and upper-tail tests are used for
-#' Schoener's D and ND, respectively. This implementation approximates
-#' HUMBOLDT's spatial randomization but evaluates DAPC-based statistics
-#' rather than relying solely on environmental niche overlap.
-#' Background-conditioned null comparisons help distinguish weak divergence
-#' from limited power caused by similar or constrained environmental
-#' availability.
+#' for assignment accuracy, Schoener's D, and ND to evaluate whether observed
+#' niche similarity or divergence differs from background expectations.
+#' This implementation approximates HUMBOLDT's spatial randomization but
+#' evaluates DAPC-based statistics rather than relying solely on environmental
+#' niche overlap. When label-permutation tests are non-significant, significant
+#' background tests in the direction of greater niche similarity support niche
+#' similarity relative to environmental availability, whereas non-significant
+#' background tests may indicate limited discriminatory power.
 #'
 #' Missing values are handled before ordination and discrimination because these
 #' methods require complete numeric inputs. Rows with excessive missingness,
@@ -2849,10 +2850,12 @@ trim.to.analogous.environments <- function(Sp1.occurrence.data, #occurrence data
 #'       directional lists when spatial background permutations are enabled.}
 #'     \item{permutation_ND}{Permutation null distribution for ND, or
 #'       directional lists when spatial background permutations are enabled.}
-#'     \item{p_val_Schoener_D}{Lower-tail permutation p-value for Schoener's D,
-#'       or a directional named vector for spatial background permutations.}
-#'     \item{p_val_ND}{Upper-tail permutation p-value for niche divergence,
-#'       or a directional named vector for spatial background permutations.}
+#'     \item{p_val_Schoener_D}{Permutation p-value for Schoener's D
+#'       (lower-tail for label permutations; two-sided for spatial background
+#'       permutations). Background permutations return a directional named vector.}
+#'     \item{p_val_ND}{Permutation p-value for niche divergence magnitude
+#'       (upper-tail for label permutations; two-sided for spatial background
+#'       permutations). Background permutations return a directional named vector.}
 #'     \item{permutation_metric_grid_resolution}{Grid resolution used to
 #'       calculate unweighted permutation D and ND metrics.}
 #'   }
@@ -3691,12 +3694,15 @@ run.DAPC.crossval.permutation <- function(data.input, #matrix or data.frame of p
     c(Schoener_D = as.numeric(metric_results$Schoener_D), ND = as.numeric(metric_results$Niche_divergence_magnitude))
   }
 
-  # Calculate one-sided permutation p-values using valid null replicates
-  calculate.metric.pvalue <- function(null_values, observed_value, tail = c("lower", "upper")) {
+  # Calculate one-sided or two-sided permutation p-values using valid null replicates
+  calculate.metric.pvalue <- function(null_values, observed_value, tail = c("lower", "upper", "two.sided")) {
     tail <- match.arg(tail)
     valid_values <- null_values[is.finite(null_values)]
     if (!length(valid_values) || !is.finite(observed_value)) return(NA_real_)
-    extreme_count <- if (tail == "lower") sum(valid_values <= observed_value) else sum(valid_values >= observed_value)
+    lower_count <- sum(valid_values <= observed_value)
+    upper_count <- sum(valid_values >= observed_value)
+    if (tail == "two.sided") return(min(1, 2 * (min(lower_count, upper_count) + 1) / (length(valid_values) + 1)))
+    extreme_count <- if (tail == "lower") lower_count else upper_count
     (extreme_count + 1) / (length(valid_values) + 1)
   }
 
@@ -4180,9 +4186,9 @@ run.DAPC.crossval.permutation <- function(data.input, #matrix or data.frame of p
       permutation_assign_props <- list(species1_shifted = permutation.assign.forward, species2_shifted = permutation.assign.reverse)
       p_val_assign <- c(species1_shifted = p.forward, species2_shifted = p.reverse)
 
-      # Calculate background permutation p-values for Schoener's D and ND
-      p_val_Schoener_D <- vapply(permutation_Schoener_D, calculate.metric.pvalue, numeric(1), observed_value = observed_Schoener_D, tail = "lower")
-      p_val_ND <- vapply(permutation_ND, calculate.metric.pvalue, numeric(1), observed_value = observed_ND, tail = "upper")
+      # Calculate two-sided background permutation p-values for Schoener's D and ND
+      p_val_Schoener_D <- vapply(permutation_Schoener_D, calculate.metric.pvalue, numeric(1), observed_value = observed_Schoener_D, tail = "two.sided")
+      p_val_ND <- vapply(permutation_ND, calculate.metric.pvalue, numeric(1), observed_value = observed_ND, tail = "two.sided")
       if (verbose) {
         message(sprintf("Background permutation test for Schoener's D: observed = %.3f, p(species 1 shifted) = %s, p(species 2 shifted) = %s", observed_Schoener_D, format(signif(p_val_Schoener_D[1], 2), scientific = FALSE, trim = TRUE), format(signif(p_val_Schoener_D[2], 2), scientific = FALSE, trim = TRUE)))
         message(sprintf("Background permutation test for ND: observed = %.3f, p(species 1 shifted) = %s, p(species 2 shifted) = %s", observed_ND, format(signif(p_val_ND[1], 2), scientific = FALSE, trim = TRUE), format(signif(p_val_ND[2], 2), scientific = FALSE, trim = TRUE)))
@@ -4948,11 +4954,12 @@ plot.DAPC.permutation <- function(dapc_result, #DAPC result object
 #'     \item{permutation_ND}{Unweighted niche divergence magnitude permutation
 #'       distribution, or directional lists for spatial background
 #'       permutations.}
-#'     \item{p_val_Schoener_D}{Lower-tail permutation p-value for Schoener's D,
-#'       or directional p-values for spatial background permutations.}
-#'     \item{p_val_ND}{Upper-tail permutation p-value for niche divergence
-#'       magnitude, or directional p-values for spatial background
-#'       permutations.}
+#'     \item{p_val_Schoener_D}{Permutation p-value for Schoener's D
+#'       (lower-tail for label permutations; two-sided for spatial background
+#'       permutations).}
+#'     \item{p_val_ND}{Permutation p-value for niche divergence magnitude
+#'       (upper-tail for label permutations; two-sided for spatial background
+#'       permutations).}
 #'   }
 #'
 #' @references

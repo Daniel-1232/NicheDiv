@@ -1,3 +1,14 @@
+# NicheDiv 1.3.5 (2026-12-15)
+
+## Improvements
+
+- Updated spatial background permutation testing in `run.DAPC.crossval.permutation()` to use two-sided tests for Schoener's D and niche divergence magnitude (ND), consistent with the existing two-sided assignment accuracy test and the testing direction of the Background statistic of HUMBOLDT (Brown & Carnaval, 2019).
+- Background permutation tests now evaluate whether observed niche similarity or divergence differs from expectations given the environmental conditions available to each species.
+- Extended the internal permutation p-value calculation to support lower-tail, upper-tail, and two-sided tests, with ties included in both tails, the +1 finite-sample correction applied to each tail probability, and two-sided p-values capped at one.
+- Retained the existing one-sided label-permutation tests for assignment accuracy (upper-tail), Schoener's D (lower-tail), and ND (upper-tail).
+- Retained the existing spatial randomization procedure, independent PC selection, DAPC fitting, niche divergence metric calculations, and output structure.
+- Updated the documentation of `run.DAPC.crossval.permutation()` and `calc.niche.divergence.metrics()` to reflect the revised background permutation tests and their interpretation.
+
 # NicheDiv 1.3.4 (2026-11-23)
 
 ## Improvements

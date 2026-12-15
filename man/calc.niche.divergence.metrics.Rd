@@ -76,11 +76,12 @@ permutations.}
 \item{permutation_ND}{Unweighted niche divergence magnitude permutation
 distribution, or directional lists for spatial background
 permutations.}
-\item{p_val_Schoener_D}{Lower-tail permutation p-value for Schoener's D,
-or directional p-values for spatial background permutations.}
-\item{p_val_ND}{Upper-tail permutation p-value for niche divergence
-magnitude, or directional p-values for spatial background
-permutations.}
+\item{p_val_Schoener_D}{Permutation p-value for Schoener's D
+(lower-tail for label permutations; two-sided for spatial background
+permutations).}
+\item{p_val_ND}{Permutation p-value for niche divergence magnitude
+(upper-tail for label permutations; two-sided for spatial background
+permutations).}
 }
 }
 \description{
