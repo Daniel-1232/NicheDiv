@@ -36,7 +36,8 @@ install_nichediv_dependencies <- function(install_climatena = TRUE,
   if (!is.logical(verbose) || length(verbose) != 1L) stop("verbose must be TRUE or FALSE")
   install_if_needed <- function(pkg) {
     if (force || !requireNamespace(pkg, quietly = TRUE)) {
-      if (verbose) message("Installing ", pkg, " from CRAN") utils::install.packages(pkg)
+      if (verbose) message("Installing ", pkg, " from CRAN")
+      utils::install.packages(pkg)
     }
   }
   if (install_whitebox) install_if_needed("whitebox")
