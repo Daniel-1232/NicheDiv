@@ -369,8 +369,10 @@ To assess significance, permutation tests compare the observed DAPC assignment a
 A significant result indicates that group separation along the discriminant axis is stronger than expected under random chance.
 For very large datasets with thousands of occurrences and/or hundreds of predictors, we recommend reducing the number of permutations (e.g., `N.permutations = 499`) to reduce computational time, as analyses might otherwise take several hours to complete.
 To skip permutations, set `N.permutations = 0`.
-Based on simulation testing, the permutation test is highly sensitive and can become significant already at low to moderate levels of niche divergence. 
-Therefore, statistical significance should be interpreted together with the divergence metrics and discriminant density plots.
+Based on simulation testing, the permutation test is highly sensitive and can become significant already at low to moderate levels of niche divergence.
+Despite this high sensitivity, mean false-positive rates remained close to the nominal 5% level (3.5–6.6% for `D` and 4.0–5.6% for `ND`), even at small occurrence sample sizes and high predictor-to-occurrence ratios.
+However, apparent niche divergence between identical niches increased with decreasing occurrence sample size.
+Therefore, statistical significance should always be interpreted together with the divergence metrics and discriminant density plots.
 
 
 ```r
@@ -406,6 +408,21 @@ Based on the DAPC results, we can calculate the following five niche divergence 
 The most important metrics to evaluate and report are `D` and `ND`. 
 Stronger niche divergence is indicated by lower `D` values and higher `ND` values. 
 As a general rule of thumb: `D` values below around 0.4 and `ND` values above around 0.9 indicate strong divergence.
+Conversely, `D` values above around 0.7 and `ND` values below around 0.35 indicate low divergence (based on our null simulations).
+Values within the latter range may also arise between identical niches and should, as with all divergence estimates, be interpreted alongside the permutation-test results.
+
+`NE` and `NDS` provide additional insights into the type of multivariate niche divergence.
+Their combination allows differentiation among four main divergence types (Ascanio et al. 2024):
+
+* Weighted divergence: low `NE` and high `NDS`, indicating density differences within largely shared environmental ranges.
+* Nested divergence: high `NE` and low `NDS`, indicating differences in niche breadth, with one niche largely nested within the other.
+* Soft divergence: intermediate `NE` and `NDS`, indicating partial overlap in both niche breadth and density.
+* Hard divergence: high `NE` and high `NDS`, indicating largely exclusive environmental ranges and little density overlap.
+
+Our simulations across the Ascanio niche divergence plane demonstrate that DAPC can recover all divergence types across nearly the entire plane.
+Across multivariate niche simulations, `NDS` was recovered accurately (mean absolute recovery error = 0.06), while recovery errors were moderate for `ND` (0.15) and `θ` (13.58°), and accuracy was lower for `NE` (0.20).
+However, estimates tend to be biased toward intermediate values, particularly for `NE`, which tends to be overestimated under weighted divergence and underestimated under nested divergence.
+Consequently, intermediate `NE` estimates may reflect substantially lower or higher true breadth exclusivity, whereas extreme `NE` estimates are more likely to indicate genuinely extreme breadth exclusivity.
 
 
 ```r
@@ -696,6 +713,8 @@ If you have multiple taxa (e.g., all members of a species group), you can compar
 * We recommend first running the DAPC niche divergence test using only analogous environmental variables. Strong and significant divergence in this analysis suggests that the groups differ within shared accessible environmental space (Brown & Carnaval, 2019). If no analogous variables remain after filtering, this also provides evidence that the groups occupy strongly different accessible environments.
 
 * Interpret permutation-test significance together with the divergence metrics and discriminant density plots. The permutation test can be highly sensitive and may become significant at low to moderate levels of divergence. Conversely, a non-significant result can reflect either true niche similarity or limited statistical power given the available environmental conditions and sample sizes.
+
+* Interpret intermediate niche breadth exclusivity estimates with caution. Our simulations across the Ascanio niche divergence plane showed that `NE` tends to be biased toward intermediate values, whereas `NDS` is generally recovered more accurately. Consequently, intermediate `NE` estimates should not be interpreted as unequivocal evidence of intermediate breadth exclusivity, as the underlying divergence pattern may be more extreme (e.g., predominantly weighted or nested divergence).
 
 * Interpret environmental variable contributions as hypothesis-generating rather than causal. Variable contributions identify predictors that contribute to multivariate separation along the discriminant axis, but they do not prove that these variables independently drive divergence. High contributions may reflect correlated sets of predictors, while low contributions do not rule out biological importance if the signal is absorbed by correlated variables.
 
