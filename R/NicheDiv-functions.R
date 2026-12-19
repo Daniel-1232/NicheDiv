@@ -3234,26 +3234,15 @@ run.DAPC.crossval.permutation <- function(data.input, #matrix or data.frame of p
 
   # Identify input and analysis settings for safe reuse of saved results
   if (save) {
-    signature_path <- tempfile(fileext = ".rds")
-    on.exit(unlink(signature_path), add = TRUE)
-    saveRDS(list(predictors = data.input,
-                 groups = group.assignment,
-                 seed = seed,
-                 use.parallel = use.parallel,
-                 N.cores = N.cores,
-                 N.crossval.replicates = N.crossval.replicates,
-                 N.permutations = N.permutations,
-                 N.heldout.replicates = N.heldout.replicates,
-                 N.bootstrap.replicates = N.bootstrap.replicates,
-                 max.NA.prop = max.NA.prop,
-                 impute.NA.median = impute.NA.median,
-                 background.permutation.test = background.permutation.test,
-                 occurrence.spatial.coordinates = if (background.permutation.test && N.permutations > 0L) occurrence.spatial.coordinates else NULL,
-                 Sp1.background.data = if (background.permutation.test && N.permutations > 0L) Sp1.background.data else NULL,
-                 Sp2.background.data = if (background.permutation.test && N.permutations > 0L) Sp2.background.data else NULL),
-            file = signature_path, version = 3L)
-    analysis_signature <- unname(tools::md5sum(signature_path))
-    unlink(signature_path)
+    analysis_metadata <- list(package.version = as.character(utils::packageVersion("NicheDiv")),
+                              N.occurrences = nrow(data.input),
+                              N.occurrences.per.species = table(as.character(group.assignment)),
+                              N.predictors = ncol(data.input),
+                              N.crossval.replicates = as.integer(N.crossval.replicates),
+                              N.permutations = as.integer(N.permutations),
+                              N.heldout.replicates = as.integer(N.heldout.replicates),
+                              N.bootstrap.replicates = as.integer(N.bootstrap.replicates),
+                              background.permutation.test = background.permutation.test)
   }
 
   # Decide whether to compute or load from file
@@ -4252,7 +4241,7 @@ run.DAPC.crossval.permutation <- function(data.input, #matrix or data.frame of p
     # Save results
     if (save) {
       saved_bootstrap_replicates <- as.integer(N.bootstrap.replicates)
-      saved_analysis_signature <- analysis_signature
+      saved_analysis_metadata <- analysis_metadata
       save(list = c("xval1",
                     "optimal_pcs_1",
                     "xval2",
@@ -4276,7 +4265,7 @@ run.DAPC.crossval.permutation <- function(data.input, #matrix or data.frame of p
                     "p_val_Schoener_D",
                     "p_val_ND",
                     "permutation_metric_grid_resolution",
-                    "saved_analysis_signature"),
+                    "saved_analysis_metadata"),
            file = output_path)
       if (verbose) message("DAPC finished - results saved to: ", output_path)
     }
@@ -4311,7 +4300,16 @@ run.DAPC.crossval.permutation <- function(data.input, #matrix or data.frame of p
     # Load results from existing file
     if (verbose) message("Results file exists - loading results from ", output_path)
     loaded_result_names <- load(output_path)
-    if (!("saved_analysis_signature" %in% loaded_result_names) || !identical(saved_analysis_signature, analysis_signature)) stop("Saved results correspond to different data or analysis settings, or lack provenance - set overwrite = TRUE to recompute")
+    if ("saved_analysis_metadata" %in% loaded_result_names) {
+      if (!identical(saved_analysis_metadata$package.version, analysis_metadata$package.version)) stop("Saved results correspond to different NicheDiv version - set overwrite = TRUE to recompute")
+      if (!identical(saved_analysis_metadata$N.occurrences, analysis_metadata$N.occurrences)) stop("Saved results correspond to different total number of occurrences - set overwrite = TRUE to recompute")
+      if (!identical(saved_analysis_metadata$N.occurrences.per.species, analysis_metadata$N.occurrences.per.species)) stop("Saved results correspond to different occurrence numbers per species - set overwrite = TRUE to recompute")
+      if (!identical(saved_analysis_metadata$N.predictors, analysis_metadata$N.predictors)) stop("Saved results correspond to different number of predictors - set overwrite = TRUE to recompute")
+    } else {
+      if (!identical(table(as.character(dapc_results$grp)), table(as.character(group.assignment)))) stop("Saved results correspond to different occurrence numbers per species - set overwrite = TRUE to recompute")
+      if (ncol(pca_object_full$tab) != ncol(data.input)) stop("Saved results correspond to different number of predictors - set overwrite = TRUE to recompute")
+      warning("Saved results lack package version metadata - only input dimensions were verified")
+    }
     if (!is.list(xval2) || !identical(xval2$`Number of CV folds`, 5L) || !identical(as.integer(xval2$`Number of CV repetitions`), as.integer(N.crossval.replicates))) stop("Saved results were generated with another cross-validation design or repetition count - set overwrite = TRUE to recompute")
     if (is.null(xval2$`One-SE Classification Error Threshold`) || !length(xval2$`PCs Eligible Under One-SE`) || length(optimal_pcs_2) != 1L || !is.finite(optimal_pcs_2) || !identical(as.integer(optimal_pcs_2), as.integer(min(xval2$`PCs Eligible Under One-SE`))) || !identical(as.integer(optimal_pcs_2), as.integer(xval2$DAPC$n.pca))) stop("Saved results were not selected using one-SE rule - set overwrite = TRUE to recompute")
     saved_permutation_count <- if (is.list(permutation_assign_props)) length(permutation_assign_props[[1L]]) else length(permutation_assign_props)
