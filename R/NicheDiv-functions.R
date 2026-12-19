@@ -5686,6 +5686,8 @@ plot.DAPC.var.contributions <- function(dapc.results, #DAPC object
   type <- tolower(type)
 
   # Determine output paths and check cached results
+  reuse_bootstrap <- FALSE
+  cached_results <- NULL
   if (isTRUE(save)) {
     out_dir <- if (is.null(output.dir) || !nzchar(output.dir)) getwd() else output.dir
     file_out <- file.path(out_dir, paste0(filename, ".", type))
@@ -5708,19 +5710,38 @@ plot.DAPC.var.contributions <- function(dapc.results, #DAPC object
                       envir = environment(), inherits = FALSE)
     )
 
-    # Load cached results if output file already exists
-    if (file.exists(file_out) && !overwrite) {
-      if (!file.exists(cache_file)) stop("Plot already exists but cached results are missing: ", cache_file, " (set overwrite = TRUE to regenerate plot and cache)")
+    # Load cached results and distinguish analytical inputs from plotting settings
+    if (!overwrite && file.exists(cache_file)) {
       cached_results <- readRDS(cache_file)
-      if (!is.list(cached_results) || !identical(cached_results$inputs, cache_inputs) || !is.data.frame(cached_results$contribution_df)) stop("Cached results correspond to different data or analysis settings, or are invalid (set overwrite = TRUE to recompute)")
-      figure_checksum <- unname(tools::md5sum(file_out))
-      if (anyNA(figure_checksum) || !identical(cached_results$figure_checksum, figure_checksum)) stop("Existing plot does not match cached results (set overwrite = TRUE to recompute)")
-      if (verbose) message("Plot already exists - loading cached results from: ", cache_file)
-      return(cached_results$contribution_df)
+      if (!is.list(cached_results) || !is.list(cached_results$inputs) || !is.data.frame(cached_results$contribution_df)) stop("Cached contribution results are invalid (set overwrite = TRUE to recompute)")
+
+      # Verify analytical inputs
+      if (!identical(cached_results$inputs$predictors, cache_inputs$predictors)) stop("Cached results correspond to different environmental predictors (set overwrite = TRUE to recompute)")
+      if (!identical(as.integer(cached_results$inputs$dapc_results$grp), as.integer(cache_inputs$dapc_results$grp))) stop("Cached results correspond to different species assignments (set overwrite = TRUE to recompute)")
+      if (!identical(as.integer(cached_results$inputs$CV_repetitions), as.integer(cache_inputs$CV_repetitions))) stop("Cached results correspond to different cross-validation repetition counts (set overwrite = TRUE to recompute)")
+      if (!identical(as.integer(cached_results$inputs$settings$N.bootstraps.CI), as.integer(cache_inputs$settings$N.bootstraps.CI))) stop("Cached results correspond to different bootstrap replicate counts (set overwrite = TRUE to recompute)")
+
+      # Check whether plotting inputs and existing figure remain unchanged
+      plotting_inputs_match <- identical(cached_results$inputs, cache_inputs)
+      figure_matches <- file.exists(file_out) && identical(cached_results$figure_checksum, unname(tools::md5sum(file_out)))
+
+      # Return existing results if no changes are required
+      if (plotting_inputs_match && figure_matches) {
+        if (verbose) message("Plot already exists - loading cached results from: ", cache_file)
+        return(cached_results$contribution_df)
+      }
+
+      # Reuse cached bootstrap contributions when available
+      if (!is.null(N.bootstraps.CI)) {
+        if (is.null(cached_results$bootstrap_contributions)) stop("Cached results lack individual bootstrap contributions required for plot regeneration (set overwrite = TRUE to recompute once)")
+        if (!is.matrix(cached_results$bootstrap_contributions) || !is.numeric(cached_results$bootstrap_contributions) || nrow(cached_results$bootstrap_contributions) < 2L || nrow(cached_results$bootstrap_contributions) > N.bootstraps.CI || any(!is.finite(cached_results$bootstrap_contributions)) || !identical(colnames(cached_results$bootstrap_contributions), colnames(cache_inputs$predictors))) stop("Cached bootstrap contributions are invalid (set overwrite = TRUE to recompute)")
+        reuse_bootstrap <- TRUE
+      }
+      warning("Plotting inputs or existing figure differ - regenerating figure without recomputing bootstrap contributions", call. = FALSE)
     }
 
-    # Prevent accidental replacement of existing cached results
-    if (file.exists(cache_file) && !overwrite) stop("Cached results already exist without matching plot: ", cache_file, " (set overwrite = TRUE to recompute)")
+    # Prevent accidental replacement of plots without cached results
+    if (!overwrite && file.exists(file_out) && is.null(cached_results)) stop("Plot already exists but cached results are missing: ", cache_file, " (set overwrite = TRUE to regenerate plot and cache)")
 
     # Create output directories if necessary
     if (!dir.exists(out_dir)) {
@@ -5801,7 +5822,8 @@ plot.DAPC.var.contributions <- function(dapc.results, #DAPC object
 
   # Calculate full-sample DAPC bootstrap confidence intervals for variable contributions
   bootstrap_contribution_summary <- NULL
-  if (!is.null(N.bootstraps.CI)) {
+  valid_contributions <- NULL
+  if (!is.null(N.bootstraps.CI) && !reuse_bootstrap) {
 
     # Select retained PCs by repeated stratified five-fold cross-validation
     bootstrap.select.pcs <- function(predictor_matrix, group_labels, source_ids, maximum_pcs, N.cv.repetitions) {
@@ -5985,6 +6007,18 @@ plot.DAPC.var.contributions <- function(dapc.results, #DAPC object
     if (N.valid.bootstrap < 2L) stop("Fewer than two valid contribution bootstraps. First error: ", if (length(bootstrap_failure_messages)) bootstrap_failure_messages[1L] else "unknown")
     if (N.valid.bootstrap < ceiling(0.8 * N.bootstraps.CI)) warning("Only ", N.valid.bootstrap, " of ", N.bootstraps.CI, " contribution bootstrap replicates succeeded", call. = FALSE)
     valid_contributions <- bootstrap_contribution_matrix[valid_bootstrap, , drop = FALSE]
+  }
+
+  # Restore cached bootstrap contributions and apply current predictor display names
+  if (reuse_bootstrap) {
+    valid_contributions <- cached_results$bootstrap_contributions
+    colnames(valid_contributions) <- display_names
+    N.valid.bootstrap <- nrow(valid_contributions)
+    if (verbose) message("Reusing ", N.valid.bootstrap, " cached variable-contribution bootstrap replicates")
+  }
+
+  # Calculate bootstrap contribution summary
+  if (!is.null(N.bootstraps.CI)) {
     bootstrap_contribution_summary <- data.frame(Variable = colnames(valid_contributions),
                                                  Bootstrap_mean = colMeans(valid_contributions),
                                                  Bootstrap_SD = apply(valid_contributions, 2L, stats::sd),
@@ -6100,8 +6134,8 @@ plot.DAPC.var.contributions <- function(dapc.results, #DAPC object
 
   # Save plot and cached contribution results
   if (isTRUE(save)) {
-    if (file.exists(file_out) && !overwrite) stop("File already exists: ", file_out, " (set overwrite = TRUE to replace)")
-    if (file.exists(cache_file) && !overwrite) stop("Cached results already exist: ", cache_file, " (set overwrite = TRUE to replace)")
+    if (file.exists(file_out) && !overwrite && is.null(cached_results)) stop("File already exists: ", file_out, " (set overwrite = TRUE to replace)")
+    if (file.exists(cache_file) && !overwrite && is.null(cached_results)) stop("Cached results already exist: ", cache_file, " (set overwrite = TRUE to replace)")
     device_for_ggsave <- if (type == "jpg") "jpeg" else type
     ggsave(filename = file_out,
            plot = contribution_plot,
@@ -6115,9 +6149,12 @@ plot.DAPC.var.contributions <- function(dapc.results, #DAPC object
     # Save contribution results and cache provenance
     figure_checksum <- unname(tools::md5sum(file_out))
     if (anyNA(figure_checksum)) stop("Failed to calculate checksum for saved plot: ", file_out)
+    cached_bootstrap_contributions <- valid_contributions
+    if (!is.null(cached_bootstrap_contributions)) colnames(cached_bootstrap_contributions) <- original_names
     saveRDS(list(
       inputs = cache_inputs,
       contribution_df = contribution_df,
+      bootstrap_contributions = cached_bootstrap_contributions,
       figure_checksum = figure_checksum
     ), file = cache_file)
     if (verbose) message("Contribution results saved as ", cache_file)
