@@ -68,7 +68,9 @@ plots when \code{save = TRUE} (default: \code{NULL}; if \code{NULL}, the current
 directory is used).}
 
 \item{type}{A single character string giving the output file type. One of
-\code{"png"}, \code{"svg"}, or \code{"jpg"} (default: \code{"svg"}).}
+\code{"png"}, \code{"svg"}, \code{"jpg"}, \code{"pdf"}, or \code{"tiff"} (default: \code{"svg"}).
+\code{"jpeg"} and \code{"tif"} produce .jpg and .tiff files, respectively.
+TIFF uses lossless LZW compression.}
 
 \item{width}{A single positive numeric value giving plot width in centimeters
 when \code{save = TRUE} (default: \code{20}).}
@@ -77,7 +79,8 @@ when \code{save = TRUE} (default: \code{20}).}
 centimeters when \code{save = TRUE} (default: \code{15}).}
 
 \item{resolution}{A single positive numeric value giving plot resolution in
-dpi when saving raster formats (default: \code{300}).}
+dpi for raster formats and rasterized elements in PDF output
+(default: \code{300}). Vector elements are independent of resolution.}
 
 \item{verbose}{Logical; if \code{TRUE}, messages are printed when saving
 (default: \code{TRUE}).}

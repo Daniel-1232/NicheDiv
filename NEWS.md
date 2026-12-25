@@ -7,10 +7,16 @@
 - Added a `seed` argument to `plot.DAPC.var.contributions()` to ensure reproducible bootstrap sampling and cross-validation for variable contribution estimates and confidence intervals.
 - Extended cache validation in `plot.DAPC.var.contributions()` to verify that cached bootstrap contributions were generated using the requested random seed. Previously cached bootstrap results without seed information require recomputation using `overwrite = TRUE`.
 - Verified reproducibility across different initial random number generator configurations and serial and parallel execution of analogous-variable filtering, DAPC cross-validation, held-out validation, bootstrap analyses, and label and spatial background permutation tests using simulated datasets.
+- Added PDF and TIFF export support to `plot.DAPC.niche.divergence()`, `plot.DAPC.permutation()`, `plot.DAPC.var.contributions()`, `plot.top.DAPC.predictors()`, and `plot.occurrences.map()`, in addition to the existing PNG, SVG, and JPG formats.
+- Added lossless LZW compression for TIFF exports and Cairo-based PDF export with automatic fallback to the standard PDF graphics device when Cairo is unavailable.
+- Standardized file type validation and graphics device selection across plotting functions, including case-insensitive file type handling and support for `jpeg` and `tif` aliases.
+- Retained centimeter-based figure dimensions and the existing SVG default across all plotting functions.
+- Verified figure dimensions, file formats, TIFF compression, PDF rendering, overwrite protection, and reproducibility of bootstrap contributions across export formats using simulated datasets.
 
 ## Bug fixes
 
 - Corrected index sampling in `sample.down()` and `filter.analogous.variables()` to prevent unintended sampling from integer sequences when only a single eligible index is available.
+- Corrected redundant rendering in `plot.occurrences.map()` when saving was disabled and ensured that graphics devices are closed following plotting errors.
 
 # NicheDiv 1.3.5 (2026-12-15)
 

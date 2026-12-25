@@ -53,6 +53,48 @@ convert.integer.to.numeric <- function(dataframe) {
 }
 
 
+## Internal function to validate and standardize plot file types
+.validate.normalize.plot.type <- function(type) {
+  if (!is.character(type) || length(type) != 1L || is.na(type)) stop("type must be a single non-missing character string")
+  type <- tolower(type)
+  if (type == "tif") type <- "tiff"
+  if (type == "jpeg") type <- "jpg"
+  if (!type %in% c("png", "svg", "jpg", "pdf", "tiff")) stop("type must be one of: png, svg, jpg, jpeg, pdf, tiff, tif")
+  return(type)
+}
+
+
+## Internal function to select export device (width and height in centimeters)
+.plot.export.device <- function(type, resolution, width.cm, height.cm) {
+
+  # Evaluate dimensions before opening graphics device
+  force(width.cm)
+  force(height.cm)
+
+  # Export TIFF with lossless LZW compression
+  if (type == "tiff") {
+    if (!isTRUE(capabilities("tiff"))) stop("TIFF output is unavailable in this R installation")
+    return(function(filename, width, height, bg = "white", ...) {
+      grDevices::tiff(filename = filename, width = width.cm, height = height.cm, units = "cm", res = resolution, compression = "lzw", bg = bg)
+    })
+  }
+
+  # Export PDF and convert centimeters to inches as required by PDF devices
+  if (type == "pdf") {
+    return(function(filename, width, height, bg = "white", ...) {
+      if (isTRUE(capabilities("cairo"))) {
+        grDevices::cairo_pdf(filename = filename, width = width.cm / 2.54, height = height.cm / 2.54, bg = bg, fallback_resolution = resolution)
+      } else {
+        grDevices::pdf(file = filename, width = width.cm / 2.54, height = height.cm / 2.54, bg = bg, useDingbats = FALSE)
+      }
+    })
+  }
+
+  # Retain existing graphics devices for remaining file types
+  return(if (type == "jpg") "jpeg" else type)
+}
+
+
 ## Function to crop background to buffered extent
 #' Crop background points to a buffered occurrence extent
 #'
@@ -4444,13 +4486,16 @@ run.DAPC.crossval.permutation <- function(data.input, #matrix or data.frame of p
 #'   plots when `save = TRUE` (default: `NULL`; if `NULL`, the current working
 #'   directory is used).
 #' @param type A single character string giving the output file type. One of
-#'   `"png"`, `"svg"`, or `"jpg"` (default: `"svg"`).
+#'   `"png"`, `"svg"`, `"jpg"`, `"pdf"`, or `"tiff"` (default: `"svg"`).
+#'   `"jpeg"` and `"tif"` produce .jpg and .tiff files, respectively.
+#'   TIFF uses lossless LZW compression.
 #' @param width A single positive numeric value giving plot width in centimeters
 #'   when `save = TRUE` (default: `20`).
 #' @param height A single positive numeric value giving plot height in
 #'   centimeters when `save = TRUE` (default: `15`).
 #' @param resolution A single positive numeric value giving plot resolution in
-#'   dpi when saving raster formats (default: `300`).
+#'   dpi for raster formats and rasterized elements in PDF output
+#'   (default: `300`). Vector elements are independent of resolution.
 #' @param verbose Logical; if `TRUE`, messages are printed when saving
 #'   (default: `TRUE`).
 #'
@@ -4517,7 +4562,7 @@ plot.DAPC.niche.divergence <- function(dapc.results, #DAPC result object
                                        overwrite = FALSE, #whether to overwrite existing file (only if save = TRUE)
                                        filename = "DAPC_LD1_density", #filename for saved plot (no extension) (only if save = TRUE)
                                        output.dir = NULL, #directory for output (only if save = TRUE)
-                                       type = "svg", #plot type: "png", "svg", "jpg" (only if save = TRUE)
+                                       type = "svg", #plot type: "png", "svg", "jpg", "pdf", "tiff" (only if save = TRUE)
                                        width = 20, #plot width in cm (only if save = TRUE)
                                        height = 15, #plot height in cm (only if save = TRUE)
                                        resolution = 300, #plot resolution in dpi (only if save = TRUE)
@@ -4547,8 +4592,7 @@ plot.DAPC.niche.divergence <- function(dapc.results, #DAPC result object
   if (!is.logical(overwrite) || length(overwrite) != 1L) stop("overwrite must be TRUE or FALSE")
   if (!is.character(filename) || length(filename) != 1L || !nzchar(filename)) stop("filename must be non-empty")
   if (!is.null(output.dir) && !is.character(output.dir)) stop("output.dir must be NULL or character")
-  type <- tolower(type)
-  if (!type %in% c("png", "svg", "jpg")) stop("type must be one of: png, svg, jpg")
+  type <- .validate.normalize.plot.type(type)
   if (!is.numeric(width) || length(width) != 1L || !is.finite(width) || width <= 0) stop("width must be positive (cm)")
   if (!is.numeric(height) || length(height) != 1L || !is.finite(height) || height <= 0) stop("height must be positive (cm)")
   if (!is.numeric(resolution) || length(resolution) != 1L || !is.finite(resolution) || resolution <= 0) stop("resolution must be positive (dpi)")
@@ -4655,7 +4699,7 @@ plot.DAPC.niche.divergence <- function(dapc.results, #DAPC result object
     }
     file_out <- if (is.null(output.dir)) paste0(filename, ".", type) else file.path(output.dir, paste0(filename, ".", type))
     if (file.exists(file_out) && !overwrite) stop("File already exists: ", file_out, " (set overwrite = TRUE to replace)")
-    device_for_ggsave <- if (type == "jpg") "jpeg" else type
+    device_for_ggsave <- .plot.export.device(type, resolution, width.cm = width, height.cm = height)
     ggsave(filename = file_out,
            plot = plot_object,
            device = device_for_ggsave,
@@ -4706,13 +4750,16 @@ plot.DAPC.niche.divergence <- function(dapc.results, #DAPC result object
 #'   plots when `save = TRUE` (default: `NULL`; if `NULL`, the current working
 #'   directory is used).
 #' @param type A single character string giving the output file type. One of
-#'   `"png"`, `"svg"`, or `"jpg"` (default: `"svg"`).
+#'   `"png"`, `"svg"`, `"jpg"`, `"pdf"`, or `"tiff"` (default: `"svg"`).
+#'   `"jpeg"` and `"tif"` produce .jpg and .tiff files, respectively.
+#'   TIFF uses lossless LZW compression.
 #' @param width A single positive numeric value giving plot width in centimeters
 #'   when `save = TRUE` (default: `20`).
 #' @param height A single positive numeric value giving plot height in
 #'   centimeters when `save = TRUE` (default: `15`).
 #' @param resolution A single positive numeric value giving plot resolution in
-#'   dpi when saving raster formats (default: `300`).
+#'   dpi for raster formats and rasterized elements in PDF output
+#'   (default: `300`). Vector elements are independent of resolution.
 #' @param verbose Logical; if `TRUE`, messages are printed when saving
 #'   (default: `TRUE`).
 #'
@@ -4742,7 +4789,7 @@ plot.DAPC.permutation <- function(dapc_result, #DAPC result object
                                   overwrite = FALSE, #whether to overwrite existing file (only if save = TRUE)
                                   filename = "DAPC_permutation", #filename for saved plot (no extension) (only if save = TRUE)
                                   output.dir = NULL, #directory for output (only if save = TRUE)
-                                  type = "svg", #plot type: "png", "svg", "jpg" (only if save = TRUE)
+                                  type = "svg", #plot type: "png", "svg", "jpg", "pdf", "tiff" (only if save = TRUE)
                                   width = 20, #plot width in cm (only if save = TRUE)
                                   height = 15, #plot height in cm (only if save = TRUE)
                                   resolution = 300, #plot resolution in dpi (only if save = TRUE)
@@ -4766,8 +4813,7 @@ plot.DAPC.permutation <- function(dapc_result, #DAPC result object
   if (!is.logical(overwrite) || length(overwrite) != 1L) stop("overwrite must be TRUE or FALSE")
   if (!is.character(filename) || length(filename) != 1L || !nzchar(filename)) stop("filename must be non-empty")
   if (!is.null(output.dir) && !is.character(output.dir)) stop("output.dir must be NULL or a character string")
-  type <- tolower(type)
-  if (!type %in% c("png", "svg", "jpg")) stop("type must be one of: png, svg, jpg")
+  type <- .validate.normalize.plot.type(type)
   if (!is.numeric(width) || length(width) != 1L || !is.finite(width) || width <= 0) stop("width must be positive (cm)")
   if (!is.numeric(height) || length(height) != 1L || !is.finite(height) || height <= 0) stop("height must be positive (cm)")
   if (!is.numeric(resolution) || length(resolution) != 1L || !is.finite(resolution) || resolution <= 0) stop("resolution must be positive (dpi)")
@@ -4859,7 +4905,7 @@ plot.DAPC.permutation <- function(dapc_result, #DAPC result object
     }
     file_out <- file.path(out_dir, paste0(filename, ".", type))
     if (file.exists(file_out) && !overwrite) stop("File already exists: ", file_out, " (set overwrite = TRUE to replace)")
-    device_for_ggsave <- if (type == "jpg") "jpeg" else type
+    device_for_ggsave <- .plot.export.device(type, resolution, width.cm = width, height.cm = height)
     ggsave(filename = file_out, plot = permutation_plot, width = width, height = height, units = "cm", dpi = resolution, device = device_for_ggsave)
     if (verbose) message("Plot saved as ", file_out)
   }
@@ -5522,13 +5568,16 @@ calc.niche.divergence.metrics <- function(dapc_out, #DAPC results object
 #'   plots when `save = TRUE` (default: `NULL`; if `NULL`, the current working
 #'   directory is used).
 #' @param type A single character string giving the output file type. One of
-#'   `"png"`, `"svg"`, or `"jpg"` (default: `"svg"`).
+#'   `"png"`, `"svg"`, `"jpg"`, `"pdf"`, or `"tiff"` (default: `"svg"`).
+#'   `"jpeg"` and `"tif"` produce .jpg and .tiff files, respectively.
+#'   TIFF uses lossless LZW compression.
 #' @param width A single positive numeric value giving plot width in centimeters
 #'   when `save = TRUE` (default: `20`).
 #' @param height A single positive numeric value giving plot height in
 #'   centimeters when `save = TRUE` (default: `15`).
 #' @param resolution A single positive numeric value giving plot resolution in
-#'   dpi when saving raster formats (default: `300`).
+#'   dpi for raster formats and rasterized elements in PDF output
+#'   (default: `300`). Vector elements are independent of resolution.
 #' @param results.dir Optional character string giving the directory for cached
 #'   contribution results when `save = TRUE`. If `NULL`, the figure output
 #'   directory is used (default: `NULL`).
@@ -5624,7 +5673,7 @@ plot.DAPC.var.contributions <- function(dapc.results, #DAPC object
                                         overwrite = FALSE, #overwrite existing file if TRUE (only if save = TRUE)
                                         filename = "DAPC_var_contributions", #filename for saved plot (no extension) (only if save = TRUE)
                                         output.dir = NULL, #directory for output (only if save = TRUE)
-                                        type = "svg", #plot type: "png", "svg", "jpg" (only if save = TRUE)
+                                        type = "svg", #plot type: "png", "svg", "jpg", "pdf", "tiff" (only if save = TRUE)
                                         width = 20, #plot width in cm (only if save = TRUE)
                                         height = 15, #plot height in cm (only if save = TRUE)
                                         resolution = 300, #plot resolution in dpi (only if save = TRUE)
@@ -5704,7 +5753,7 @@ plot.DAPC.var.contributions <- function(dapc.results, #DAPC object
   if (!is.null(output.dir) && (!is.character(output.dir) || length(output.dir) != 1L || is.na(output.dir))) stop("output.dir must be NULL or a single character string")
   if (!is.null(results.dir) && (!is.character(results.dir) || length(results.dir) != 1L || is.na(results.dir) || !nzchar(results.dir))) stop("results.dir must be NULL or a single non-empty character string")
   if (!is.null(results.filename) && (!is.character(results.filename) || length(results.filename) != 1L || is.na(results.filename) || !nzchar(results.filename) || basename(results.filename) != results.filename || grepl("[/\\\\]", results.filename) || results.filename %in% c(".", ".."))) stop("results.filename must be NULL or a single non-empty filename without a directory path")
-  if (!is.character(type) || length(type) != 1L || is.na(type) || !tolower(type) %in% c("png", "svg", "jpg")) stop("type must be one of: png, svg, jpg")
+  type <- .validate.normalize.plot.type(type)
   if (!is.numeric(width) || length(width) != 1L || !is.finite(width) || width <= 0) stop("width must be positive (cm)")
   if (!is.numeric(height) || length(height) != 1L || !is.finite(height) || height <= 0) stop("height must be positive (cm)")
   if (!is.numeric(resolution) || length(resolution) != 1L || !is.finite(resolution) || resolution <= 0) stop("resolution must be positive (dpi)")
@@ -5713,9 +5762,6 @@ plot.DAPC.var.contributions <- function(dapc.results, #DAPC object
 
   # Ensure seed is integer
   seed <- as.integer(seed)
-
-  # Standardize plot type to lowercase
-  type <- tolower(type)
 
   # Determine output paths and check cached results
   reuse_bootstrap <- FALSE
@@ -6184,7 +6230,7 @@ plot.DAPC.var.contributions <- function(dapc.results, #DAPC object
   if (isTRUE(save)) {
     if (file.exists(file_out) && !overwrite && is.null(cached_results)) stop("File already exists: ", file_out, " (set overwrite = TRUE to replace)")
     if (file.exists(cache_file) && !overwrite && is.null(cached_results)) stop("Cached results already exist: ", cache_file, " (set overwrite = TRUE to replace)")
-    device_for_ggsave <- if (type == "jpg") "jpeg" else type
+    device_for_ggsave <- .plot.export.device(type, resolution, width.cm = width, height.cm = height)
     ggsave(filename = file_out,
            plot = contribution_plot,
            width = width,
@@ -6279,13 +6325,16 @@ plot.DAPC.var.contributions <- function(dapc.results, #DAPC object
 #'   plots when `save = TRUE` (default: `NULL`; if `NULL`, the current working
 #'   directory is used).
 #' @param type A single character string giving the output file type. One of
-#'   `"png"`, `"svg"`, or `"jpg"` (default: `"svg"`).
+#'   `"png"`, `"svg"`, `"jpg"`, `"pdf"`, or `"tiff"` (default: `"svg"`).
+#'   `"jpeg"` and `"tif"` produce .jpg and .tiff files, respectively.
+#'   TIFF uses lossless LZW compression.
 #' @param width A single positive numeric value giving plot width in centimeters
 #'   when `save = TRUE` (default: `16`).
 #' @param height A single positive numeric value giving plot height in
 #'   centimeters when `save = TRUE` (default: `10`).
 #' @param resolution A single positive numeric value giving plot resolution in
-#'   dpi when saving raster formats (default: `300`).
+#'   dpi for raster formats and rasterized elements in PDF output
+#'   (default: `300`). Vector elements are independent of resolution.
 #' @param verbose Logical; if `TRUE`, progress messages are printed
 #'   (default: `TRUE`).
 #'
@@ -6326,7 +6375,7 @@ plot.top.DAPC.predictors <- function(dapc.results, #DAPC result object
                                      overwrite = FALSE, #overwrite existing file if TRUE (only if save = TRUE)
                                      filename = "top_DAPC_predictors", #filename for saved plot (no extension) (only if save = TRUE)
                                      output.dir = NULL, #directory for output (only if save = TRUE)
-                                     type = "svg", #plot type: "png", "svg", "jpg" (only if save = TRUE)
+                                     type = "svg", #plot type: "png", "svg", "jpg", "pdf", "tiff" (only if save = TRUE)
                                      width = 16, #plot width in cm (only if save = TRUE)
                                      height = 10, #plot height in cm (only if save = TRUE)
                                      resolution = 300, #plot resolution in dpi (only if save = TRUE)
@@ -6361,8 +6410,7 @@ plot.top.DAPC.predictors <- function(dapc.results, #DAPC result object
   if (!is.logical(overwrite) || length(overwrite) != 1L) stop("overwrite must be TRUE or FALSE")
   if (!is.character(filename) || length(filename) != 1L || !nzchar(filename)) stop("filename must be non-empty (recommended: 'top_DAPC_predictors')")
   if (!is.null(output.dir) && !is.character(output.dir)) stop("output.dir must be NULL or character")
-  type <- tolower(type)
-  if (!type %in% c("png", "svg", "jpg")) stop("type must be one of: png, svg, jpg")
+  type <- .validate.normalize.plot.type(type)
   if (!is.numeric(width) || length(width) != 1L || !is.finite(width) || width <= 0) stop("width must be positive (cm) (recommended: 16)")
   if (!is.numeric(height) || length(height) != 1L || !is.finite(height) || height <= 0) stop("height must be positive (cm) (recommended: 10)")
   if (!is.numeric(resolution) || length(resolution) != 1L || !is.finite(resolution) || resolution <= 0) stop("resolution must be positive (dpi) (recommended: 300)")
@@ -6487,7 +6535,7 @@ plot.top.DAPC.predictors <- function(dapc.results, #DAPC result object
       if (verbose) message("Created directory: ", out_dir) }
     file_out <- file.path(out_dir, paste0(filename, ".", type))
     if (file.exists(file_out) && !overwrite) stop("File already exists: ", file_out, " (set overwrite = TRUE to replace)")
-    device_for_ggsave <- if (type == "jpg") "jpeg" else type
+    device_for_ggsave <- .plot.export.device(type, resolution, width.cm = width, height.cm = height)
     ggsave(filename = file_out, plot = plot_object, width = width, height = height, units = "cm", dpi = resolution, device = device_for_ggsave)
     if (verbose) message("Plot saved as ", file_out)
   }
@@ -6599,13 +6647,16 @@ plot.top.DAPC.predictors <- function(dapc.results, #DAPC result object
 #'   plots when `save = TRUE` (default: `NULL`; if `NULL`, the current working
 #'   directory is used).
 #' @param type A single character string giving the output file type. One of
-#'   `"png"`, `"svg"`, or `"jpg"` (default: `"svg"`).
+#'   `"png"`, `"svg"`, `"jpg"`, `"pdf"`, or `"tiff"` (default: `"svg"`).
+#'   `"jpeg"` and `"tif"` produce .jpg and .tiff files, respectively.
+#'   TIFF uses lossless LZW compression.
 #' @param width A single positive numeric value giving plot width in centimeters
 #'   when `save = TRUE` (default: `15`).
 #' @param height A single positive numeric value giving plot height in
 #'   centimeters when `save = TRUE` (default: `20`).
 #' @param resolution A single positive numeric value giving plot resolution in
-#'   dpi when saving raster formats (default: `300`).
+#'   dpi for raster formats and rasterized elements in PDF output
+#'   (default: `300`). Vector elements are independent of resolution.
 #' @param verbose Logical; if `TRUE`, messages are printed when saving
 #'   (default: `TRUE`).
 #'
@@ -6673,7 +6724,7 @@ plot.occurrences.map <- function(coordinates, #data.frame/matrix with coordinate
                                  overwrite = TRUE, #overwrite existing file (only if save = TRUE)
                                  filename = "occurrence_map", #filename for saved plot (no extension)
                                  output.dir = NULL, #directory for output (only if save = TRUE)
-                                 type = "svg", #plot type: "png","svg","jpg" (only if save = TRUE)
+                                 type = "svg", #plot type: "png", "svg", "jpg", "pdf", "tiff" (only if save = TRUE)
                                  width = 15, #plot width in cm (only if save = TRUE)
                                  height = 20, #plot height in cm (only if save = TRUE)
                                  resolution = 300, #plot resolution in dpi (only if save = TRUE)
@@ -6734,8 +6785,7 @@ plot.occurrences.map <- function(coordinates, #data.frame/matrix with coordinate
   if (!is.logical(save) || length(save) != 1L) stop("save must be TRUE or FALSE")
   if (!is.logical(overwrite) || length(overwrite) != 1L) stop("overwrite must be TRUE or FALSE")
   if (!is.character(filename) || length(filename) != 1L || !nzchar(filename)) stop("filename must be a non-empty string without file extension")
-  type <- tolower(type)
-  if (!type %in% c("png","svg","jpg")) stop("type must be one of: 'png', 'svg', 'jpg'")
+  type <- .validate.normalize.plot.type(type)
   if (!is.numeric(width) || length(width) != 1L || !is.finite(width) || width <= 0) stop("width must be a single positive number (cm)")
   if (!is.numeric(height) || length(height) != 1L || !is.finite(height) || height <= 0) stop("height must be a single positive number (cm)")
   if (!is.numeric(resolution) || length(resolution) != 1L || !is.finite(resolution) || resolution <= 0) stop("resolution must be a single positive number (dpi)")
@@ -6883,18 +6933,18 @@ plot.occurrences.map <- function(coordinates, #data.frame/matrix with coordinate
                                        units = "cm",
                                        res = resolution,
                                        bg = "white")
-  }
+    if (type %in% c("pdf", "tiff")) {
+      open_device <- .plot.export.device(type, resolution, width.cm = width, height.cm = height)
+      open_device(filename = file_out, width = width, height = height, bg = "white")
+    }
 
-  # Draw base map on current device
-  draw.map()
-
-  # Save plot
-  if (isTRUE(save)) {
-    grDevices::dev.off()
+    # Draw map and close graphics device
+    output_device <- grDevices::dev.cur()
+    tryCatch(draw.map(), finally = grDevices::dev.off(which = output_device))
     if (verbose) message("Plot saved as ", file_out)
   }
 
-  # Return plot
+  # Display map if requested
   if (isTRUE(show.plot)) draw.map()
 }
 
