@@ -1,3 +1,17 @@
+# NicheDiv 1.3.6 (2026-12-25)
+
+## Improvements
+
+- Improved reproducibility of stochastic analyses by explicitly standardizing random number generator settings in `sample.down()`, `thin.occurrence()`, `filter.analogous.variables()`, `run.DAPC.crossval.permutation()`, and `extract.env.and.background()`.
+- Added an internal helper function to preserve and restore the previous random number generator configuration and state following seeded analyses, including early returns and errors.
+- Added a `seed` argument to `plot.DAPC.var.contributions()` to ensure reproducible bootstrap sampling and cross-validation for variable contribution estimates and confidence intervals.
+- Extended cache validation in `plot.DAPC.var.contributions()` to verify that cached bootstrap contributions were generated using the requested random seed. Previously cached bootstrap results without seed information require recomputation using `overwrite = TRUE`.
+- Verified reproducibility across different initial random number generator configurations and serial and parallel execution of analogous-variable filtering, DAPC cross-validation, held-out validation, bootstrap analyses, and label and spatial background permutation tests using simulated datasets.
+
+## Bug fixes
+
+- Corrected index sampling in `sample.down()` and `filter.analogous.variables()` to prevent unintended sampling from integer sequences when only a single eligible index is available.
+
 # NicheDiv 1.3.5 (2026-12-15)
 
 ## Improvements

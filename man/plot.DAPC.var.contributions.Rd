@@ -33,6 +33,7 @@
   resolution = 300,
   results.dir = NULL,
   results.filename = NULL,
+  seed = 1,
   verbose = TRUE
 )
 }
@@ -143,6 +144,10 @@ cached contribution results when \code{save = TRUE}, without a directory path.
 The \code{.rds} extension is appended automatically if missing. If \code{NULL}, the
 figure filename and file type followed by \verb{_results.rds} are used
 (default: \code{NULL}).}
+
+\item{seed}{A single integer used to set the random seed for
+reproducible bootstrap sampling and cross-validation (default: \code{1}).
+Only used when \code{N.bootstraps.CI} is specified.}
 
 \item{verbose}{Logical; if \code{TRUE}, progress messages are printed
 (default: \code{TRUE}).}

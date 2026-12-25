@@ -33,6 +33,26 @@ convert.integer.to.numeric <- function(dataframe) {
 }
 
 
+## Internal function to preserve current RNG configuration and state
+.preserve.RNG <- function() {
+
+  # Save current RNG configuration and state
+  previous_rng_seed_exists <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+  previous_rng_seed <- if (previous_rng_seed_exists) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE) else NULL
+  previous_rng_kind <- RNGkind()
+
+  # Return function to restore previous RNG configuration and state
+  function() {
+    RNGkind(kind = previous_rng_kind[1L], normal.kind = previous_rng_kind[2L], sample.kind = previous_rng_kind[3L])
+    if (previous_rng_seed_exists) {
+      assign(".Random.seed", previous_rng_seed, envir = .GlobalEnv)
+    } else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
+      rm(".Random.seed", envir = .GlobalEnv)
+    }
+  }
+}
+
+
 ## Function to crop background to buffered extent
 #' Crop background points to a buffered occurrence extent
 #'
@@ -385,8 +405,12 @@ sample.down <- function(dataframe, #input dataframe to sample from
     stop("poisson.lambda must be NULL (lambda determined automatically) or a single positive number (recommended: 1.0)")
   }
 
-  # Set seed
-  set.seed(seed)
+  # Preserve previous RNG configuration and state
+  restore_rng <- .preserve.RNG()
+  on.exit(restore_rng(), add = TRUE)
+
+  # Set RNG configuration and seed for reproducibility
+  set.seed(seed, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
 
   # Check N.rows
   if (N.rows >= nrow(dataframe)) {
@@ -423,10 +447,10 @@ sample.down <- function(dataframe, #input dataframe to sample from
     keep_idx <- sample.int(n = nrow(dataframe), size = N.rows, replace = FALSE, prob = weights)
     return(dataframe[keep_idx, , drop = FALSE])
   } else if (length(positive_idx) > 0) {
-    must_take <- sample(positive_idx, length(positive_idx)) #shuffle to avoid order bias
+    must_take <- positive_idx[sample.int(length(positive_idx), length(positive_idx))] #shuffle to avoid order
     remaining_idx <- setdiff(seq_len(nrow(dataframe)), must_take)
     need <- N.rows - length(must_take)
-    fill_idx <- if (need > 0) sample(remaining_idx, size = need, replace = FALSE) else integer(0)
+    fill_idx <- if (need > 0) remaining_idx[sample.int(length(remaining_idx), size = need, replace = FALSE)] else integer(0)
     keep_idx <- c(must_take, fill_idx)
     return(dataframe[keep_idx, , drop = FALSE])
   } else { #if all weights are zero but finite, use uniform sampling
@@ -615,18 +639,19 @@ thin.occurrence <- function(occurrence.data, #input data.frame with occurrence r
   if (!is.numeric(seed) || length(seed) != 1L || !is.finite(seed)) stop("seed must be a single finite numeric value")
   if (!is.logical(verbose) || length(verbose) != 1L) stop("verbose must be TRUE or FALSE")
 
-  # Set seed for reproducibility
-  set.seed(as.integer(seed))
+  # Preserve previous RNG configuration and state
+  restore_rng <- .preserve.RNG()
+  on.exit(restore_rng(), add = TRUE)
+
+  # Set RNG configuration and seed for reproducibility
+  set.seed(as.integer(seed), kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
 
   # Drop rows with non-finite coordinates
   occurrence.data <- occurrence.data[is.finite(occurrence.data[[latitude.col]]) & is.finite(occurrence.data[[longitude.col]]), , drop = FALSE]
   if (nrow(occurrence.data) < 2) stop("Not enough valid coordinates after filtering non-finite values")
 
   # Check coordinates
-  if (any(abs(occurrence.data[[latitude.col]]) > 90, na.rm = TRUE) || any(abs(occurrence.data[[longitude.col]]) > 180, na.rm = TRUE)) {
-    warning("Coordinates appear outside valid longitude or latitude ranges - function assumes degrees",
-            " - verify units and columns (", longitude.col, ", ", latitude.col, ")")
-  }
+  if (any(abs(occurrence.data[[latitude.col]]) > 90, na.rm = TRUE) || any(abs(occurrence.data[[longitude.col]]) > 180, na.rm = TRUE)) warning("Coordinates appear outside valid longitude or latitude ranges - function assumes degrees", " - verify units and columns (", longitude.col, ", ", latitude.col, ")")
 
   # Extract coordinates
   coords <- occurrence.data[, c(longitude.col, latitude.col)]
@@ -1794,6 +1819,15 @@ filter.analogous.variables <- function(Sp1.background.data, #input data.frame or
   if (!is.numeric(N.cores) || length(N.cores) != 1 || !is.finite(N.cores) || N.cores < 1 || N.cores %% 1 != 0) stop("N.cores must be single positive integer")
   if (!(is.null(seed) || (is.numeric(seed) && length(seed) == 1 && is.finite(seed)))) stop("seed must be NULL or single finite numeric")
 
+  # Preserve previous RNG configuration and state
+  if (!is.null(seed)) {
+    restore_rng <- .preserve.RNG()
+    on.exit(restore_rng(), add = TRUE)
+
+    # Set RNG configuration and seed for reproducibility
+    set.seed(seed, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
+  }
+
   # Processing message
   if (verbose) message("Filtering analogous environmental variables ...")
 
@@ -2008,7 +2042,7 @@ filter.analogous.variables <- function(Sp1.background.data, #input data.frame or
       remaining_indices <- which(!selected_pair_flags)
       fill_count <- min(length(remaining_indices), selection_limit - sum(selected_pair_flags))
       if (fill_count > 0) {
-        add_indices <- sample(remaining_indices, fill_count)
+        add_indices <- remaining_indices[sample.int(length(remaining_indices), fill_count)]
         selected_pair_flags[add_indices] <- TRUE
       }
     }
@@ -2080,7 +2114,6 @@ filter.analogous.variables <- function(Sp1.background.data, #input data.frame or
     parallel::clusterExport(cl, varlist = c("background.numeric.species1", "background.numeric.species2", "impute.NA.median", "min.rows", "bin.n.2D", "max.NA.prop", "compute.bivariate.fast.overlap"), envir = environment())
     bivariate.values <- parallel::parSapply(cl, sampled_pairs, compute.bivariate.fast.overlap)
   } else {
-    if (!is.null(seed)) set.seed(seed)
     bivariate.values <- sapply(sampled_pairs, compute.bivariate.fast.overlap)
   }
   keep.vars <- unique(unlist(sampled_pairs[!is.na(bivariate.values) & bivariate.values >= overlap.threshold]))
@@ -2920,18 +2953,9 @@ run.DAPC.crossval.permutation <- function(data.input, #matrix or data.frame of p
                                           verbose = TRUE #print messages/warnings
 ) {
 
-  # Save and restore RNG kind and global random seed
-  previous_rng_kind <- RNGkind()
-  previous_rng_seed_exists <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
-  previous_rng_seed <- if (previous_rng_seed_exists) get(".Random.seed", envir = .GlobalEnv, inherits = FALSE) else NULL
-  on.exit({
-    RNGkind(kind = previous_rng_kind[1L], normal.kind = previous_rng_kind[2L], sample.kind = if (length(previous_rng_kind) >= 3) previous_rng_kind[3L] else NULL)
-    if (previous_rng_seed_exists) {
-      assign(".Random.seed", previous_rng_seed, envir = .GlobalEnv)
-    } else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
-      rm(".Random.seed", envir = .GlobalEnv)
-    }
-  }, add = TRUE)
+  # Preserve previous RNG configuration and state
+  restore_rng <- .preserve.RNG()
+  on.exit(restore_rng(), add = TRUE)
 
   # Validate input
   if (!is.data.frame(data.input) && !is.matrix(data.input)) stop("data.input must be a data.frame or matrix")
@@ -3010,8 +3034,8 @@ run.DAPC.crossval.permutation <- function(data.input, #matrix or data.frame of p
     if (!is.null(shared_cv_cluster)) try(parallel::stopCluster(shared_cv_cluster), silent = TRUE)
   }, add = TRUE)
 
-  # Set seed for reproducibility
-  set.seed(seed)
+  # Set RNG configuration and seed for reproducibility
+  set.seed(seed, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
 
   # Preserve occurrence coordinates
   occurrence.spatial.coordinates <- NULL
@@ -5513,6 +5537,9 @@ calc.niche.divergence.metrics <- function(dapc_out, #DAPC results object
 #'   The `.rds` extension is appended automatically if missing. If `NULL`, the
 #'   figure filename and file type followed by `_results.rds` are used
 #'   (default: `NULL`).
+#' @param seed A single integer used to set the random seed for
+#'   reproducible bootstrap sampling and cross-validation (default: `1`).
+#'   Only used when `N.bootstraps.CI` is specified.
 #' @param verbose Logical; if `TRUE`, progress messages are printed
 #'   (default: `TRUE`).
 #'
@@ -5603,6 +5630,7 @@ plot.DAPC.var.contributions <- function(dapc.results, #DAPC object
                                         resolution = 300, #plot resolution in dpi (only if save = TRUE)
                                         results.dir = NULL, #directory for cached contribution results (only if save = TRUE)
                                         results.filename = NULL, #filename for cached contribution results (only if save = TRUE)
+                                        seed = 1, #set seed for reproducibility
                                         verbose = TRUE #print messages
 ) {
 
@@ -5680,7 +5708,11 @@ plot.DAPC.var.contributions <- function(dapc.results, #DAPC object
   if (!is.numeric(width) || length(width) != 1L || !is.finite(width) || width <= 0) stop("width must be positive (cm)")
   if (!is.numeric(height) || length(height) != 1L || !is.finite(height) || height <= 0) stop("height must be positive (cm)")
   if (!is.numeric(resolution) || length(resolution) != 1L || !is.finite(resolution) || resolution <= 0) stop("resolution must be positive (dpi)")
+  if (!is.numeric(seed) || length(seed) != 1L || !is.finite(seed) || seed %% 1 != 0 || abs(seed) > .Machine$integer.max) stop("seed must be a single finite integer")
   if (!is.logical(verbose) || length(verbose) != 1L || is.na(verbose)) stop("verbose must be TRUE or FALSE")
+
+  # Ensure seed is integer
+  seed <- as.integer(seed)
 
   # Standardize plot type to lowercase
   type <- tolower(type)
@@ -5710,6 +5742,9 @@ plot.DAPC.var.contributions <- function(dapc.results, #DAPC object
                       envir = environment(), inherits = FALSE)
     )
 
+    # Store bootstrap seed for cache validation
+    if (!is.null(N.bootstraps.CI)) cache_inputs$bootstrap_seed <- seed
+
     # Load cached results and distinguish analytical inputs from plotting settings
     if (!overwrite && file.exists(cache_file)) {
       cached_results <- readRDS(cache_file)
@@ -5720,6 +5755,12 @@ plot.DAPC.var.contributions <- function(dapc.results, #DAPC object
       if (!identical(as.integer(cached_results$inputs$dapc_results$grp), as.integer(cache_inputs$dapc_results$grp))) stop("Cached results correspond to different species assignments (set overwrite = TRUE to recompute)")
       if (!identical(as.integer(cached_results$inputs$CV_repetitions), as.integer(cache_inputs$CV_repetitions))) stop("Cached results correspond to different cross-validation repetition counts (set overwrite = TRUE to recompute)")
       if (!identical(as.integer(cached_results$inputs$settings$N.bootstraps.CI), as.integer(cache_inputs$settings$N.bootstraps.CI))) stop("Cached results correspond to different bootstrap replicate counts (set overwrite = TRUE to recompute)")
+
+      # Verify bootstrap seed
+      if (!is.null(N.bootstraps.CI)) {
+        if (is.null(cached_results$inputs$bootstrap_seed)) stop("Cached results lack bootstrap seed information (set overwrite = TRUE to recompute once)")
+        if (!identical(cached_results$inputs$bootstrap_seed, cache_inputs$bootstrap_seed)) stop("Cached results correspond to a different bootstrap seed (set overwrite = TRUE to recompute)")
+      }
 
       # Check whether plotting inputs and existing figure remain unchanged
       plotting_inputs_match <- identical(cached_results$inputs, cache_inputs)
@@ -5824,6 +5865,13 @@ plot.DAPC.var.contributions <- function(dapc.results, #DAPC object
   bootstrap_contribution_summary <- NULL
   valid_contributions <- NULL
   if (!is.null(N.bootstraps.CI) && !reuse_bootstrap) {
+
+    # Preserve previous RNG configuration and state
+    restore_rng <- .preserve.RNG()
+    on.exit(restore_rng(), add = TRUE)
+
+    # Set RNG configuration and seed for reproducibility
+    set.seed(seed, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
 
     # Select retained PCs by repeated stratified five-fold cross-validation
     bootstrap.select.pcs <- function(predictor_matrix, group_labels, source_ids, maximum_pcs, N.cv.repetitions) {
@@ -8394,8 +8442,12 @@ extract.env.and.background <- function(occurrence.data, #input data.frame with c
     return(list(environmental_dataset = environmental_dataset, background.data = background.data))
   }
 
-  # Set seed for reproducibility
-  set.seed(seed)
+  # Preserve previous RNG configuration and state
+  restore_rng <- .preserve.RNG()
+  on.exit(restore_rng(), add = TRUE)
+
+  # Set RNG configuration and seed for reproducibility
+  set.seed(seed, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
 
   # Set parameters
   occurrence_output_file <- file.path(output.dir, csv.occurrence.out.file)
